@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>距離・経路計算ツール</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- html2canvas JS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .custom-div-icon { background: transparent; border: none; margin: 0; padding: 0; }
+
+        /* --- 印刷専用のスタイル --- */
+        @media print {
+            body { 
+                background-color: white !important; 
+                -webkit-print-color-adjust: exact !important; 
+                print-color-adjust: exact !important; 
+                padding: 0 !important;
+                margin: 0 !important;
+                display: block !important;
+            }
+            body > div:not(#print-area) { display: none !important; }
+            #print-area { 
+                display: flex !important; 
+                flex-direction: column; 
+                width: 100%; 
+                height: 100vh;
+                box-sizing: border-box;
+            }
+            @page { size: A4 portrait; margin: 12mm; }
+        }
+    </style>
+</head>
+<body class="text-slate-800 bg-slate-100 min-h-screen p-4 md:p-6 flex justify-center items-start">
+
+    <!-- 印刷用コンテナ -->
+    <div id="print-area" class="hidden"></div>
+
+    <!-- メインコンテナ -->
+    <div class="w-full max-w-5xl bg-white rounded-xl shadow-lg border border-slate-200 flex flex-col mt-2 overflow-hidden h-[85vh] min-h-[600px]">
+        
+        <header class="bg-slate-50 px-5 py-3 border-b border-slate-200 flex justify-between items-center shrink-0">
+            <div class="flex items-center gap-4">
+                <h1 class="text-lg font-bold text-slate-700 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                    </svg>
+                    距離・経路計算ツール
+                </h1>
+                <p class="text-xs text-slate-500 hidden md:flex items-center gap-1.5 font-medium">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    住所の入力、または地図上をクリックして場所を指定します。
+                </p>
+            </div>
+            
+            <div class="flex bg-white rounded-lg border border-slate-200 p-0.5 shadow-sm">
+                <button id="tab-calc" onclick="switchTab('calc-tab')" class="px-4 py-1.5 text-sm font-bold rounded-md bg-blue-50 text-blue-700 shadow-sm transition">経路計算</button>
+                <button id="tab-hist" onclick="switchTab('hist-tab')" class="px-4 py-1.5 text-sm font-bold text-slate-500 hover:text-slate-700 rounded-md transition">保存した記録</button>
+            </div>
+        </header>
+
+        <div id="calc-tab" class="flex flex-col flex-1 h-full">
+            <div class="p-5 border-b border-slate-100 shrink-0">
+                <div class="flex flex-col md:flex-row gap-6">
+                    
+                    <div class="flex flex-col gap-4" style="flex: 0.8;">
+                        <div class="relative">
+                            <label class="block text-xs font-bold text-slate-500 mb-1">出発地</label>
+                            <input type="text" id="start-address" tabindex="1" class="w-full px-3 py-2 pr-8 border border-slate-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 outline-none h-[38px]" value="十和田市役所">
+                            <button onclick="clearInput('start-address')" class="absolute right-2 top-6 text-slate-400 hover:text-slate-600 transition p-1"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" /></svg></button>
+                        </div>
+                        <div class="relative">
+                            <label class="block text-xs font-bold text-slate-500 mb-1">到着地</label>
+                            <input type="text" id="end-address" tabindex="2" class="w-full px-3 py-2 pr-8 border border-slate-300 bg-blue-50/50 rounded-md text-sm focus:ring-2 focus:ring-blue-500 outline-none h-[38px]" value="">
+                            <button onclick="clearInput('end-address')" class="absolute right-2 top-6 text-slate-400 hover:text-slate-600 transition p-1"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" /></svg></button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-4 flex-1">
+                        <div class="relative">
+                            <label class="block text-xs font-bold text-slate-500 mb-1">経由地 <span class="font-normal text-slate-400">※任意・空白区切り等で3つまで</span></label>
+                            <input type="text" id="waypoint-address" tabindex="5" class="w-full px-3 py-2 pr-8 border border-slate-300 bg-blue-50/50 rounded-md text-xs focus:ring-2 focus:ring-blue-500 outline-none h-[38px]" placeholder="例: みちのく有料道路 青森自動車道 アスパム" value="">
+                            <button onclick="clearInput('waypoint-address')" class="absolute right-2 top-6 text-slate-400 hover:text-slate-600 transition p-1"><svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd" /></svg></button>
+                        </div>
+                        <div class="flex gap-3 items-end">
+                            <div class="flex-1">
+                                <label class="block text-xs font-bold text-slate-500 mb-1">優先ルート</label>
+                                <select id="route-preference" tabindex="3" class="w-full px-2 py-2 border border-slate-300 rounded-md text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white h-[38px]">
+                                    <option value="shortest">最短距離</option>
+                                    <option value="fastest">最速時間</option>
+                                </select>
+                            </div>
+                            <button id="calc-btn-el" onclick="calculateDistance()" tabindex="4" class="w-28 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-md transition duration-200 shadow-sm flex justify-center items-center gap-1.5 text-sm h-[38px]">
+                                <svg id="calc-icon-el" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                                <span id="calc-text-el">計算</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="w-full md:w-64 flex flex-col justify-end gap-3 pt-[20px]">
+                        <div class="bg-blue-50 border border-blue-100 rounded-lg p-3 shadow-inner h-[82px] flex flex-col justify-center">
+                            <div class="flex justify-between items-end">
+                                <div>
+                                    <span class="text-[10px] text-slate-500 font-bold block mb-1">総距離</span>
+                                    <div class="text-2xl font-black text-blue-700 leading-none">
+                                        <span id="result-distance">--</span> <span class="text-sm font-bold text-blue-600">km</span>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-[10px] text-slate-500 font-bold block mb-1">目安所要時間</span>
+                                    <div class="text-xl font-bold text-slate-700 leading-none">
+                                        <span id="result-duration">--</span> <span class="text-xs font-bold text-slate-500">分</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="h-[38px] flex justify-end items-center">
+                            <span id="save-message" class="text-emerald-600 font-bold text-xs hidden mr-3">記録に保存しました</span>
+                            <button id="save-btn-el" onclick="saveCurrentResult()" class="hidden h-full bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-1.5 px-4 rounded-md transition duration-200 flex justify-center items-center gap-1.5 shadow-sm text-xs">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+                                <span id="save-text">記録に保存</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div id="error" class="mt-3 text-red-500 text-sm font-bold hidden bg-red-50 p-2 rounded-md border border-red-200"></div>
+            </div>
+
+            <div class="relative flex-1 w-full bg-slate-200" id="map-container">
+                <div id="map" class="w-full h-full z-0 relative"></div>
+                
+                <!-- ドラッグできることを知らせる案内を追加 -->
+                <div class="absolute top-3 right-3 z-[400] bg-white/90 backdrop-blur px-3 py-1.5 rounded-full shadow-sm border border-slate-200 pointer-events-none flex items-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11" /></svg>
+                    <span class="text-xs font-bold text-slate-600">文字(ピン)はドラッグで動かせます</span>
+                </div>
+
+                <div id="map-popup" class="hidden absolute z-10 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-xs flex flex-col gap-0.5 w-36">
+                    <button onclick="setAddressFromMap('start')" class="text-left px-2 py-1.5 hover:bg-blue-50 text-slate-700 rounded transition flex items-center gap-1.5 font-medium">
+                        <div class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></div> 出発地にセット
+                    </button>
+                    <button onclick="setAddressFromMap('waypoint1')" class="text-left px-2 py-1.5 hover:bg-purple-50 text-slate-700 rounded transition flex items-center gap-1.5 font-medium">
+                        <div class="w-2 h-2 rounded-full bg-purple-500 shrink-0"></div> 経由地1にセット
+                    </button>
+                    <button onclick="setAddressFromMap('waypoint2')" class="text-left px-2 py-1.5 hover:bg-purple-50 text-slate-700 rounded transition flex items-center gap-1.5 font-medium">
+                        <div class="w-2 h-2 rounded-full bg-purple-400 shrink-0"></div> 経由地2にセット
+                    </button>
+                    <button onclick="setAddressFromMap('waypoint3')" class="text-left px-2 py-1.5 hover:bg-purple-50 text-slate-700 rounded transition flex items-center gap-1.5 font-medium">
+                        <div class="w-2 h-2 rounded-full bg-purple-300 shrink-0"></div> 経由地3にセット
+                    </button>
+                    <button onclick="setAddressFromMap('end')" class="text-left px-2 py-1.5 hover:bg-red-50 text-slate-700 rounded transition flex items-center gap-1.5 font-medium">
+                        <div class="w-2 h-2 rounded-full bg-red-500 shrink-0"></div> 到着地にセット
+                    </button>
+                    <button onclick="closeMapPopup()" class="text-center px-2 py-1.5 mt-0.5 text-slate-400 hover:text-slate-600 hover:bg-slate-50 rounded transition border-t border-slate-100">キャンセル</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="hist-tab" class="hidden flex-col h-full bg-white">
+            <div class="py-2 px-3 border-b border-slate-100 bg-slate-50/50 shrink-0 flex justify-between items-center overflow-x-auto">
+                <div class="relative flex-1 max-w-[320px] shrink-0 mr-4">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 absolute left-2.5 top-2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                    <input type="text" id="filter-input" oninput="loadHistory()" placeholder="出発地、到着地、経由地でAND検索..." class="w-full pl-8 pr-2 py-1.5 border border-slate-300 rounded-md text-xs focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+                
+                <div class="flex items-center gap-2 whitespace-nowrap">
+                    <input type="file" id="import-json-file" accept=".json" class="hidden" onchange="handleImportJSON(event)">
+                    <button onclick="document.getElementById('import-json-file').click()" class="bg-amber-500 hover:bg-amber-600 text-white font-bold py-1 px-2.5 rounded transition flex items-center gap-1 shadow-sm text-[11px]" title="バックアップファイルを読み込んで一覧に復元します">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                        復元
+                    </button>
+                    <button onclick="exportToJSON()" class="bg-indigo-500 hover:bg-indigo-600 text-white font-bold py-1 px-2.5 rounded transition flex items-center gap-1 shadow-sm text-[11px]" title="すべての記録をファイルとして安全にバックアップします">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                        バックアップ
+                    </button>
+                    
+                    <div class="w-px h-5 bg-slate-300 mx-1"></div>
+
+                    <!-- CSV一括処理ボタン -->
+                    <input type="file" id="batch-csv-file" accept=".csv" class="hidden" onchange="handleBatchCSV(event)">
+                    <button onclick="document.getElementById('batch-csv-file').click()" class="bg-pink-500 hover:bg-pink-600 text-white font-bold py-1 px-2.5 rounded transition flex items-center gap-1 shadow-sm text-[11px]" title="CSVリストから自動で連続計算・保存します">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" /></svg>
+                        一括計算(CSV)
+                    </button>
+                    
+                    <label class="flex items-center gap-0.5 text-[11px] font-bold text-slate-500 cursor-pointer ml-1">
+                        <input type="checkbox" id="export-coords-cb" class="w-3 h-3 text-blue-600 rounded border-slate-300 focus:ring-blue-500">
+                        座標付
+                    </label>
+                    <button onclick="exportToCSV()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-1 px-3 rounded transition flex items-center gap-1 shadow-sm text-[11px]">
+                        CSV出力
+                    </button>
+
+                    <div class="w-px h-5 bg-slate-300 mx-1"></div>
+
+                    <button onclick="printSelected()" class="bg-emerald-500 hover:bg-emerald-600 text-white font-bold py-1 px-3 rounded transition flex items-center gap-1 shadow-sm text-[11px]">
+                        印刷
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex-1 overflow-auto">
+                <table class="w-full text-sm text-left border-collapse">
+                    <thead class="bg-slate-50 text-slate-600 font-bold sticky top-0 border-b border-slate-200 z-10 shadow-sm">
+                        <tr>
+                            <!-- ヘッダーのNo列に「全選択チェックボックス」を設置 -->
+                            <th class="px-3 py-1 text-center whitespace-nowrap w-20 border-r border-slate-100 select-none transition">
+                                <div class="flex items-center justify-center gap-2">
+                                    <input type="checkbox" id="check-all" class="w-3.5 h-3.5 cursor-pointer text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 transition" onclick="toggleAllChecks(event)" title="すべて選択 / 解除">
+                                    <div class="flex items-center justify-center gap-0.5 cursor-pointer hover:text-blue-600 transition" onclick="sortHistory('id')" title="クリックで並び替え">
+                                        No<span id="sort-icon-id" class="text-[10px] text-slate-400 w-2">▼</span>
+                                    </div>
+                                </div>
+                            </th>
+                            <th class="px-4 py-1 border-r border-slate-100">
+                                <div class="flex items-center">
+                                    <div class="flex flex-col text-left flex-1 border-r border-slate-200/60 pr-3">
+                                        <span>出発地</span>
+                                        <span>到着地</span>
+                                    </div>
+                                    <div class="font-normal text-slate-400 text-xs text-left w-40 shrink-0 ml-3">（経由地）</div>
+                                </div>
+                            </th>
+                            <th class="pl-2 pr-4 py-1 text-right whitespace-nowrap w-24 cursor-pointer hover:bg-slate-200 select-none transition" onclick="sortHistory('distance')" title="クリックで並び替え">
+                                <div class="flex items-center justify-end gap-1">距離 / 時間<span id="sort-icon-distance" class="text-[10px] text-slate-400 w-2"></span></div>
+                            </th>
+                            <th class="px-2 py-1 text-center whitespace-nowrap w-16">地図</th>
+                            <th class="px-2 py-1 text-center whitespace-nowrap w-16">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-tbody" class="divide-y divide-slate-100">
+                        <!-- 履歴挿入 -->
+                    </tbody>
+                </table>
+                <div id="no-history-msg" class="text-center py-12 text-slate-400 text-sm hidden">
+                    保存された記録はありません
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- モーダル類 -->
+    <!-- 一括処理用の進捗モーダル -->
+    <div id="batch-modal" class="hidden fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4 transition-opacity">
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden flex flex-col p-6">
+            <div class="flex items-center gap-3 mb-4">
+                <svg class="animate-spin h-6 w-6 text-pink-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                <h3 class="font-bold text-slate-800 text-base">一括計算・保存中...</h3>
+            </div>
+            <div class="w-full bg-slate-200 rounded-full h-3 mb-2 overflow-hidden shadow-inner">
+                <div id="batch-progress-bar" class="bg-gradient-to-r from-pink-500 to-rose-500 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <p id="batch-status-text" class="text-sm font-bold text-slate-600 text-center mb-1">0 / 0 件完了</p>
+            <p class="text-xs text-rose-500 text-center font-medium bg-rose-50 p-2 rounded border border-rose-100 mt-2">※処理中は画面を閉じたり操作したりしないでください</p>
+        </div>
+    </div>
+
+    <div id="screenshot-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 transition-opacity">
+        <div class="bg-white rounded-xl shadow-2xl max-w-4xl w-full overflow-hidden flex flex-col">
+            <div class="flex justify-between items-center p-3 border-b border-slate-200 bg-slate-50">
+                <h3 class="font-bold text-slate-800 text-sm">経路</h3>
+                <button onclick="closeScreenshot()" class="text-slate-500 hover:text-slate-800 text-2xl leading-none px-2">&times;</button>
+            </div>
+            <div class="p-4 bg-slate-200 flex justify-center items-center overflow-auto max-h-[75vh]">
+                <img id="screenshot-img" src="" alt="経路" class="max-w-full h-auto border border-slate-300 rounded shadow">
+            </div>
+        </div>
+    </div>
+
+    <div id="confirm-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 transition-opacity">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-sm overflow-hidden flex flex-col">
+            <div class="p-5">
+                <h3 class="font-bold text-slate-800 text-base mb-2">確認</h3>
+                <p id="confirm-message" class="text-sm text-slate-600">この記録を削除しますか？</p>
+            </div>
+            <div class="bg-slate-50 px-5 py-3 border-t border-slate-200 flex justify-end gap-3">
+                <button onclick="closeConfirmModal()" class="px-4 py-1.5 rounded-md text-sm font-medium text-slate-600 hover:bg-slate-200 transition">キャンセル</button>
+                <button id="confirm-ok-btn" class="px-4 py-1.5 rounded-md text-sm font-bold bg-red-500 text-white hover:bg-red-600 transition shadow-sm">実行する</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="alert-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 transition-opacity">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-sm overflow-hidden flex flex-col">
+            <div class="p-5">
+                <div class="flex items-center gap-3 mb-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                    <h3 class="font-bold text-slate-800 text-base">お知らせ</h3>
+                </div>
+                <p id="alert-message" class="text-sm text-slate-600 whitespace-pre-wrap"></p>
+            </div>
+            <div class="bg-slate-50 px-5 py-3 border-t border-slate-200 flex justify-end">
+                <button onclick="closeAlertModal()" class="px-4 py-1.5 rounded-md text-sm font-bold bg-blue-600 text-white hover:bg-blue-700 transition shadow-sm">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function showConfirm(message, onOk) {
+            document.getElementById('confirm-message').innerText = message;
+            document.getElementById('confirm-modal').classList.remove('hidden');
+            document.getElementById('confirm-ok-btn').onclick = () => { closeConfirmModal(); if(onOk) onOk(); };
+        }
+        function closeConfirmModal() { document.getElementById('confirm-modal').classList.add('hidden'); }
+        
+        function showAlert(message) {
+            document.getElementById('alert-message').innerText = message;
+            document.getElementById('alert-modal').classList.remove('hidden');
+        }
+        function closeAlertModal() { document.getElementById('alert-modal').classList.add('hidden'); }
+
+        function clearInput(id) {
+            const el = document.getElementById(id);
+            el.value = '';
+            el.dataset.lat = ''; el.dataset.lon = '';
+            if(id === 'waypoint-address') {
+                for(let i=1; i<=3; i++) { delete el.dataset['lat'+i]; delete el.dataset['lon'+i]; }
+            }
+            el.focus();
+        }
+
+        // ==========================================
+        // ★ IndexedDB（大容量データベース）の基本設定
+        // ==========================================
+        const dbName = "RouteHistoryDB";
+        const storeName = "routes";
+        let db;
+
+        function initDB() {
+            return new Promise((resolve, reject) => {
+                const request = indexedDB.open(dbName, 1);
+                request.onupgradeneeded = (event) => {
+                    db = event.target.result;
+                    if (!db.objectStoreNames.contains(storeName)) {
+                        db.createObjectStore(storeName, { keyPath: "id" });
+                    }
+                };
+                request.onsuccess = async (event) => {
+                    db = event.target.result;
+                    await migrateFromLocalStorage();
+                    resolve(db);
+                };
+                request.onerror = (event) => reject(event.target.error);
+            });
+        }
+
+        async function migrateFromLocalStorage() {
+            const oldHistory = localStorage.getItem('myRouteHistory');
+            if (oldHistory) {
+                try {
+                    const parsed = JSON.parse(oldHistory);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        for (const item of parsed) {
+                            await saveHistoryDB(item);
+                        }
+                        localStorage.removeItem('myRouteHistory');
+                        console.log("旧データのお引越しが完了しました！");
+                    }
+                } catch(e) { console.error("データ移行失敗", e); }
+            }
+        }
+
+        async function getAllHistory() {
+            if (!db) await initDB();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(storeName, "readonly");
+                const store = transaction.objectStore(storeName);
+                const request = store.getAll();
+                request.onsuccess = () => {
+                    const data = request.result.sort((a, b) => b.id - a.id);
+                    resolve(data);
+                };
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function saveHistoryDB(item) {
+            if (!db) await initDB();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(storeName, "readwrite");
+                const store = transaction.objectStore(storeName);
+                const request = store.put(item);
+                request.onsuccess = () => resolve();
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function deleteHistoryDB(id) {
+            if (!db) await initDB();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(storeName, "readwrite");
+                const store = transaction.objectStore(storeName);
+                const request = store.delete(id);
+                request.onsuccess = () => resolve();
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        async function getHistoryDB(id) {
+            if (!db) await initDB();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(storeName, "readonly");
+                const store = transaction.objectStore(storeName);
+                const request = store.get(id);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+        }
+
+        // ==========================================
+        // ★ JSONバックアップ（書出）＆復元（読込）
+        // ==========================================
+        async function exportToJSON() {
+            const history = await getAllHistory();
+            if (history.length === 0) {
+                showAlert("バックアップするデータがありません。");
+                return;
+            }
+            const jsonString = JSON.stringify(history, null, 2);
+            const blob = new Blob([jsonString], { type: 'application/json' });
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            const dateStr = new Date().toISOString().slice(0,10).replace(/-/g, '');
+            link.download = `経路バックアップ_${dateStr}.json`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function handleImportJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (!Array.isArray(data)) throw new Error("不正なデータ");
+                    let importedCount = 0;
+                    for (const item of data) {
+                        if (item && item.id && item.start && item.end) {
+                            await saveHistoryDB(item);
+                            importedCount++;
+                        }
+                    }
+                    showAlert(`${importedCount}件の記録を復元しました！`);
+                    loadHistory();
+                } catch (error) {
+                    showAlert("ファイルの読み込みに失敗しました。正しいバックアップファイルを選択してください。");
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // ==========================================
+        // ★ CSVの一括取り込み・自動計算・保存処理
+        // ==========================================
+        function parseCSVRow(str) {
+            let arr = [];
+            let quote = false;
+            let col = '';
+            for (let i = 0; i < str.length; i++) {
+                let cc = str[i], nc = str[i+1];
+                if (cc === '"' && quote && nc === '"') { col += '"'; i++; continue; }
+                if (cc === '"') { quote = !quote; continue; }
+                if (cc === ',' && !quote) { arr.push(col.trim()); col = ''; continue; }
+                col += cc;
+            }
+            arr.push(col.trim());
+            return arr;
+        }
+
+        function handleBatchCSV(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                const text = e.target.result;
+                event.target.value = ''; 
+                await processBatchCSV(text);
+            };
+            reader.readAsText(file);
+        }
+
+        async function processBatchCSV(text) {
+            const lines = text.split(/\r\n|\n|\r/).filter(line => line.trim() !== '');
+            if (lines.length < 2) return showAlert("データがありません。");
+            
+            let headerLine = lines[0];
+            if (headerLine.charCodeAt(0) === 0xFEFF) headerLine = headerLine.substring(1);
+            const headers = parseCSVRow(headerLine);
+
+            const colIdx = {
+                start: headers.findIndex(h => h === "出発地"),
+                end: headers.findIndex(h => h === "到着地"),
+                startLat: headers.findIndex(h => h === "出発地_緯度"),
+                startLon: headers.findIndex(h => h === "出発地_経度"),
+                endLat: headers.findIndex(h => h === "到着地_緯度"),
+                endLon: headers.findIndex(h => h === "到着地_経度"),
+                wp1: headers.findIndex(h => h === "経由地1"),
+                wp1Lat: headers.findIndex(h => h === "経由地1_緯度"),
+                wp1Lon: headers.findIndex(h => h === "経由地1_経度"),
+                wp2: headers.findIndex(h => h === "経由地2"),
+                wp2Lat: headers.findIndex(h => h === "経由地2_緯度"),
+                wp2Lon: headers.findIndex(h => h === "経由地2_経度"),
+                wp3: headers.findIndex(h => h === "経由地3"),
+                wp3Lat: headers.findIndex(h => h === "経由地3_緯度"),
+                wp3Lon: headers.findIndex(h => h === "経由地3_経度"),
+            };
+
+            if (colIdx.start === -1 || colIdx.end === -1) {
+                return showAlert("CSVのヘッダーに「出発地」「到着地」が見つかりません。エクスポートしたCSVをご利用ください。");
+            }
+
+            const total = lines.length - 1;
+            document.getElementById('batch-progress-bar').style.width = '0%';
+            document.getElementById('batch-status-text').innerText = `0 / ${total} 件完了`;
+            document.getElementById('batch-modal').classList.remove('hidden');
+
+            for (let i = 1; i < lines.length; i++) {
+                try {
+                    const row = parseCSVRow(lines[i]);
+                    const startName = row[colIdx.start].replace(/^"|"$/g, '');
+                    const endName = row[colIdx.end].replace(/^"|"$/g, '');
+                    if(!startName || !endName) continue;
+
+                    let startCoords = (colIdx.startLat !== -1 && row[colIdx.startLat] && row[colIdx.startLon]) 
+                        ? [parseFloat(row[colIdx.startLon]), parseFloat(row[colIdx.startLat])] 
+                        : await getCoordinates(startName).catch(()=>null);
+                        
+                    let endCoords = (colIdx.endLat !== -1 && row[colIdx.endLat] && row[colIdx.endLon]) 
+                        ? [parseFloat(row[colIdx.endLon]), parseFloat(row[colIdx.endLat])] 
+                        : await getCoordinates(endName).catch(()=>null);
+
+                    if (!startCoords || !endCoords) {
+                        console.warn(`座標取得スキップ: ${startName} -> ${endName}`);
+                        continue;
+                    }
+
+                    let waypointsData = [];
+                    let wpNames = [];
+                    const wpConfigs = [
+                        {n: colIdx.wp1, lat: colIdx.wp1Lat, lon: colIdx.wp1Lon},
+                        {n: colIdx.wp2, lat: colIdx.wp2Lat, lon: colIdx.wp2Lon},
+                        {n: colIdx.wp3, lat: colIdx.wp3Lat, lon: colIdx.wp3Lon}
+                    ];
+
+                    for (const wp of wpConfigs) {
+                        if (wp.n !== -1 && row[wp.n] && row[wp.n] !== '""' && row[wp.n] !== "-") {
+                            const wpName = row[wp.n].replace(/^"|"$/g, '');
+                            if (!wpName) continue;
+                            wpNames.push(wpName);
+                            let wpCoords = (wp.lat !== -1 && row[wp.lat] && row[wp.lon])
+                                ? [parseFloat(row[wp.lon]), parseFloat(row[wp.lat])]
+                                : await getCoordinates(wpName).catch(()=>null);
+                            if (wpCoords) {
+                                waypointsData.push({ name: wpName, coords: wpCoords });
+                            }
+                        }
+                    }
+
+                    let coordsList = [startCoords, ...waypointsData.map(wp => wp.coords), endCoords];
+
+                    const bestRoute = await fetchRouteData(coordsList, 'fastest');
+                    const distanceKm = (bestRoute.distance / 1000).toFixed(2);
+                    const durationMin = Math.round(bestRoute.duration / 60);
+
+                    const resultData = { 
+                        id: Date.now() + i,
+                        start: startName, 
+                        startCoords: startCoords,
+                        waypointsList: waypointsData,
+                        waypoint: wpNames.join(" → ") || "-", 
+                        end: endName, 
+                        endCoords: endCoords,
+                        distance: distanceKm, 
+                        duration: durationMin, 
+                        preference: "最速時間",
+                        geometry: bestRoute.geometry.coordinates,
+                        screenshot: null 
+                    };
+
+                    const cloneContainer = document.createElement('div');
+                    cloneContainer.style.position = 'fixed';
+                    cloneContainer.style.top = '0px';
+                    cloneContainer.style.left = '0px';
+                    cloneContainer.style.width = '800px'; 
+                    cloneContainer.style.height = '450px';
+                    cloneContainer.style.zIndex = '-9999'; 
+                    document.body.appendChild(cloneContainer);
+
+                    const cloneMap = L.map(cloneContainer, { preferCanvas: true, zoomControl: false });
+                    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                        attribution: '© OpenStreetMap contributors',
+                        crossOrigin: true
+                    }).addTo(cloneMap);
+                    L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(cloneMap);
+
+                    const routeLine = L.polyline(resultData.geometry.map(c => [c[1], c[0]]), { color: '#2563eb', weight: 6, opacity: 0.8 }).addTo(cloneMap);
+                    
+                    L.marker([resultData.startCoords[1], resultData.startCoords[0]], {
+                        icon: createSvgIcon(resultData.start, "#3b82f6", 0), zIndexOffset: 0
+                    }).addTo(cloneMap);
+                    
+                    if(resultData.waypointsList) {
+                        resultData.waypointsList.forEach((wp, idx) => {
+                            const colors = ["#a855f7", "#c084fc", "#d8b4fe"];
+                            const level = (idx + 1) % 3;
+                            L.marker([wp.coords[1], wp.coords[0]], {
+                                icon: createSvgIcon(wp.name, colors[idx] || "#a855f7", level), zIndexOffset: -level * 1000
+                            }).addTo(cloneMap);
+                        });
+                    }
+                    const endLevel = resultData.waypointsList ? (resultData.waypointsList.length + 1) % 3 : 1;
+                    L.marker([resultData.endCoords[1], resultData.endCoords[0]], {
+                        icon: createSvgIcon(resultData.end, "#ef4444", endLevel), zIndexOffset: -endLevel * 1000
+                    }).addTo(cloneMap);
+
+                    cloneMap.fitBounds(routeLine.getBounds(), { padding: [40, 40], animate: false });
+
+                    await new Promise(resolve => setTimeout(resolve, 1500));
+
+                    const canvas = await html2canvas(cloneContainer, { 
+                        useCORS: true, allowTaint: false, scale: 1, scrollY: 0, scrollX: 0
+                    });
+                    
+                    resultData.screenshot = canvas.toDataURL('image/jpeg', 0.8); 
+                    await saveHistoryDB(resultData);
+
+                    cloneMap.remove();
+                    document.body.removeChild(cloneContainer);
+
+                } catch (e) {
+                    console.error(`バッチ処理エラー (行 ${i}):`, e);
+                }
+
+                document.getElementById('batch-progress-bar').style.width = `${Math.round((i / total) * 100)}%`;
+                document.getElementById('batch-status-text').innerText = `${i} / ${total} 件完了`;
+            }
+
+            document.getElementById('batch-modal').classList.add('hidden');
+            showAlert("一括計算・保存が完了しました！");
+            loadHistory();
+        }
+
+        // ==========================================
+        // ★ Leaflet・地図操作関連
+        // ==========================================
+        const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([40.6124, 141.2053], 15);
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+        L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors',
+            crossOrigin: true
+        }).addTo(map);
+
+        let currentRouteLayer = null;
+        let markers = [];
+        let clickedLatLng = null;
+        let latestResultData = null;
+
+        document.addEventListener('DOMContentLoaded', () => { initDB(); });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            ['start', 'waypoint', 'end'].forEach(id => {
+                const el = document.getElementById(id + '-address');
+                if (el) {
+                    el.addEventListener('input', function() {
+                        if (id === 'waypoint') {
+                            delete this.dataset.lat1; delete this.dataset.lon1;
+                            delete this.dataset.lat2; delete this.dataset.lon2;
+                            delete this.dataset.lat3; delete this.dataset.lon3;
+                        } else {
+                            delete this.dataset.lat; delete this.dataset.lon;
+                        }
+                    });
+                }
+            });
+        });
+
+        function switchTab(tabId) {
+            document.getElementById('calc-tab').classList.remove('flex');
+            document.getElementById('calc-tab').classList.add('hidden');
+            document.getElementById('hist-tab').classList.remove('flex');
+            document.getElementById('hist-tab').classList.add('hidden');
+            
+            document.getElementById(tabId).classList.remove('hidden');
+            document.getElementById(tabId).classList.add('flex');
+
+            document.getElementById('tab-calc').className = "px-4 py-1.5 text-sm font-bold text-slate-500 hover:text-slate-700 rounded-md transition";
+            document.getElementById('tab-hist').className = "px-4 py-1.5 text-sm font-bold text-slate-500 hover:text-slate-700 rounded-md transition";
+
+            if (tabId === 'calc-tab') {
+                document.getElementById('tab-calc').className = "px-4 py-1.5 text-sm font-bold rounded-md bg-blue-50 text-blue-700 shadow-sm transition";
+                setTimeout(() => map.invalidateSize(), 10);
+            } else {
+                document.getElementById('tab-hist').className = "px-4 py-1.5 text-sm font-bold rounded-md bg-blue-50 text-blue-700 shadow-sm transition";
+                loadHistory(); 
+            }
+        }
+
+        const popupEl = document.getElementById('map-popup');
+        map.on('click', function(e) {
+            clickedLatLng = e.latlng;
+            const point = map.latLngToContainerPoint(clickedLatLng);
+            popupEl.style.left = point.x + 'px';
+            popupEl.style.top = point.y + 'px';
+            popupEl.classList.remove('hidden');
+        });
+
+        function closeMapPopup() { popupEl.classList.add('hidden'); }
+
+        async function setAddressFromMap(targetInputId) {
+            if (!clickedLatLng) return;
+            popupEl.classList.add('hidden');
+            
+            const lat = clickedLatLng.lat, lon = clickedLatLng.lng;
+            const isWp = targetInputId.startsWith('waypoint');
+            const inputElId = isWp ? 'waypoint' : targetInputId;
+            const inputEl = document.getElementById(inputElId + '-address');
+            
+            const originalValue = inputEl.value;
+            inputEl.value = "読み込み中...";
+
+            try {
+                const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1&extratags=1`;
+                const response = await fetch(url);
+                const data = await response.json();
+                
+                let displayName = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+                if (data && data.address) {
+                    displayName = data.address.amenity || data.address.shop || data.address.leisure || data.address.tourism || data.address.building || data.address.historic || data.address.railway || (data.extratags && data.extratags.name);
+                    if (!displayName) {
+                        let parts = [];
+                        if (data.address.city || data.address.town || data.address.village) parts.push(data.address.city || data.address.town || data.address.village);
+                        if (data.address.suburb || data.address.quarter || data.address.neighbourhood) parts.push(data.address.suburb || data.address.quarter || data.address.neighbourhood);
+                        if (data.address.road) parts.push(data.address.road);
+                        if (data.address.house_number) parts.push(data.address.house_number);
+                        displayName = parts.join(" ");
+                    }
+                    if (!displayName.trim()) displayName = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+                }
+
+                if (!isWp) {
+                    inputEl.value = displayName;
+                    inputEl.dataset.lat = lat;
+                    inputEl.dataset.lon = lon;
+                } else {
+                    let parts = originalValue.split(/→|->|=>|[\s　]+/, 3).map(s => s.trim());
+                    while (parts.length < 3) parts.push("");
+                    parts.length = 3;
+
+                    if (targetInputId === 'waypoint3' && parts[1] === '') {
+                        if (parts[0] === '') targetInputId = 'waypoint1';
+                        else targetInputId = 'waypoint2';
+                    } else if (targetInputId === 'waypoint2' && parts[0] === '') {
+                        targetInputId = 'waypoint1';
+                    }
+
+                    if (targetInputId === 'waypoint1') {
+                        parts[0] = displayName;
+                        inputEl.dataset.lat1 = lat;
+                        inputEl.dataset.lon1 = lon;
+                    } else if (targetInputId === 'waypoint2') {
+                        parts[1] = displayName;
+                        inputEl.dataset.lat2 = lat;
+                        inputEl.dataset.lon2 = lon;
+                    } else if (targetInputId === 'waypoint3') {
+                        parts[2] = displayName;
+                        inputEl.dataset.lat3 = lat;
+                        inputEl.dataset.lon3 = lon;
+                    }
+                    
+                    let newParts = []; let newLats = []; let newLons = [];
+                    for(let i=0; i<3; i++) {
+                        if (parts[i] !== '') {
+                            newParts.push(parts[i]);
+                            newLats.push(inputEl.dataset['lat'+(i+1)]);
+                            newLons.push(inputEl.dataset['lon'+(i+1)]);
+                        }
+                    }
+                    
+                    delete inputEl.dataset.lat1; delete inputEl.dataset.lon1;
+                    delete inputEl.dataset.lat2; delete inputEl.dataset.lon2;
+                    delete inputEl.dataset.lat3; delete inputEl.dataset.lon3;
+                    
+                    for(let i=0; i<newParts.length; i++) {
+                        inputEl.dataset['lat'+(i+1)] = newLats[i];
+                        inputEl.dataset['lon'+(i+1)] = newLons[i];
+                    }
+                    
+                    inputEl.value = newParts.join(" → ");
+                }
+            } catch (error) { 
+                inputEl.value = originalValue;
+            }
+        }
+
+        async function getCoordinates(address) {
+            if (/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(address)) {
+                const parts = address.split(',');
+                return [parseFloat(parts[1].trim()), parseFloat(parts[0].trim())];
+            }
+            const bounds = map.getBounds();
+            const viewbox = `${bounds.getWest()},${bounds.getNorth()},${bounds.getEast()},${bounds.getSouth()}`;
+            
+            const osmRes = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(address)}&viewbox=${viewbox}&limit=1`);
+            const osmData = await osmRes.json();
+
+            const gsiRes = await fetch(`https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(address)}`);
+            const gsiData = await gsiRes.json();
+            
+            if (osmData && osmData.length > 0 && osmData[0].class !== 'boundary' && osmData[0].class !== 'place') {
+                return [parseFloat(osmData[0].lon), parseFloat(osmData[0].lat)];
+            }
+            if (gsiData && gsiData.length > 0) {
+                return [parseFloat(gsiData[0].geometry.coordinates[0]), parseFloat(gsiData[0].geometry.coordinates[1])];
+            }
+            if (osmData && osmData.length > 0) {
+                return [parseFloat(osmData[0].lon), parseFloat(osmData[0].lat)];
+            }
+
+            throw new Error(`「${address}」が見つかりません。`);
+        }
+
+        async function resolveWaypoints(inputId) {
+            const el = document.getElementById(inputId + '-address');
+            const val = el.value.trim();
+            if (!val) return [];
+            
+            let parts = val.split(/→|->|=>|[\s　]+/, 3).map(s => s.trim()).filter(s => s !== '');
+            let results = [];
+            
+            for (let i = 0; i < parts.length && i < 3; i++) {
+                let p = parts[i];
+                let latKey = 'lat' + (i + 1);
+                let lonKey = 'lon' + (i + 1);
+                
+                if (el.dataset[latKey] && el.dataset[lonKey] && el.value.includes(p)) {
+                    results.push({ name: p, coords: [parseFloat(el.dataset[lonKey]), parseFloat(el.dataset[latKey])] });
+                } else {
+                    let coords = await getCoordinates(p);
+                    results.push({ name: p, coords: coords });
+                }
+            }
+            return results;
+        }
+
+        async function fetchRouteData(coordsList, preference) {
+            const coordsString = coordsList.map(c => `${c[0]},${c[1]}`).join(';');
+            const altParam = preference === 'shortest' ? '&alternatives=true' : '';
+            const url = `https://router.project-osrm.org/route/v1/driving/${coordsString}?overview=full&geometries=geojson${altParam}`;
+            const response = await fetch(url);
+            const data = await response.json();
+            if (data.code !== 'Ok') throw new Error("経路を計算できません。");
+            let bestRoute = data.routes[0];
+            if (preference === 'shortest' && data.routes.length > 1) {
+                let minDistance = data.routes[0].distance;
+                for (let i = 1; i < data.routes.length; i++) {
+                    if (data.routes[i].distance < minDistance) { minDistance = data.routes[i].distance; bestRoute = data.routes[i]; }
+                }
+            }
+            return bestRoute;
+        }
+
+        function createSvgIcon(name, dotColorHex, level = 0) {
+            const textLen = name.replace(/[^\x20-\x7E]/g, 'xx').length; 
+            const rectWidth = Math.max(60, textLen * 7 + 16); 
+            
+            const extraHeight = level * 16; 
+            const xOffset = level === 1 ? 20 : (level === 2 ? -20 : 0);
+            const absXOffset = Math.abs(xOffset);
+            
+            const svgWidth = rectWidth + 20 + absXOffset * 2; 
+            const svgHeight = 45 + extraHeight;
+            
+            const circleX = svgWidth / 2;
+            const circleY = svgHeight - 10;
+            const rectCenterX = circleX + xOffset;
+            const poleTopY = 26;
+            
+            const svgString = `
+                <svg xmlns="http://www.w3.org/2000/svg" width="${svgWidth}" height="${svgHeight}" viewBox="0 0 ${svgWidth} ${svgHeight}">
+                    <defs>
+                        <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+                            <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#000" flood-opacity="0.3"/>
+                        </filter>
+                    </defs>
+                    <line x1="${rectCenterX}" y1="${poleTopY}" x2="${circleX}" y2="${circleY}" stroke="${dotColorHex}" stroke-width="2.5" />
+                    <g filter="url(#shadow)">
+                        <rect x="${rectCenterX - rectWidth/2}" y="2" width="${rectWidth}" height="24" rx="4" fill="white" stroke="${dotColorHex}" stroke-width="1.5"/>
+                    </g>
+                    <text x="${rectCenterX}" y="18" font-family="'Inter', sans-serif" font-size="12" font-weight="bold" fill="#1f2937" text-anchor="middle">${name}</text>
+                    <circle cx="${circleX}" cy="${circleY}" r="7" fill="${dotColorHex}" stroke="white" stroke-width="2" filter="url(#shadow)"/>
+                </svg>
+            `;
+            
+            return L.icon({
+                iconUrl: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString),
+                iconSize: [svgWidth, svgHeight],
+                iconAnchor: [circleX, circleY],
+                className: 'cursor-move'
+            });
+        }
+
+        function addDraggableMarker(lat, lon, icon, zIndexOffset, dataRefStr, dataIndex) {
+            const marker = L.marker([lat, lon], {
+                icon: icon,
+                zIndexOffset: zIndexOffset,
+                draggable: true 
+            }).addTo(map);
+            
+            marker.on('dragend', function(e) {
+                const pos = e.target.getLatLng();
+                if (latestResultData) {
+                    if (dataRefStr === 'start') latestResultData.startCoords = [pos.lng, pos.lat];
+                    else if (dataRefStr === 'end') latestResultData.endCoords = [pos.lng, pos.lat];
+                    else if (dataRefStr === 'waypoint' && dataIndex !== undefined) {
+                        latestResultData.waypointsList[dataIndex].coords = [pos.lng, pos.lat];
+                    }
+                }
+            });
+            return marker;
+        }
+
+        async function calculateDistance() {
+            closeMapPopup();
+            const startAddress = document.getElementById('start-address').value.trim();
+            const endAddress = document.getElementById('end-address').value.trim();
+            const preference = document.getElementById('route-preference').value;
+            const errorDiv = document.getElementById('error');
+            const saveBtnEl = document.getElementById('save-btn-el');
+            const saveMsg = document.getElementById('save-message');
+            
+            const calcBtnEl = document.getElementById('calc-btn-el');
+            const calcTextEl = document.getElementById('calc-text-el');
+            const calcIconEl = document.getElementById('calc-icon-el');
+
+            errorDiv.classList.add('hidden');
+            saveBtnEl.classList.add('hidden');
+            saveMsg.classList.add('hidden');
+            document.getElementById('result-distance').innerText = "--";
+            document.getElementById('result-duration').innerText = "--";
+
+            if (!startAddress || !endAddress) { errorDiv.innerText = "出発地と到着地は必須です。"; errorDiv.classList.remove('hidden'); return; }
+
+            calcBtnEl.disabled = true;
+            calcBtnEl.classList.add('opacity-70', 'cursor-not-allowed');
+            calcTextEl.innerText = "計測中...";
+            calcIconEl.classList.add('hidden');
+
+            try {
+                let coordsList = [];
+                
+                const startEl = document.getElementById('start-address');
+                const startCoords = (startEl.dataset.lat && startEl.dataset.lon) ? [parseFloat(startEl.dataset.lon), parseFloat(startEl.dataset.lat)] : await getCoordinates(startAddress);
+                coordsList.push(startCoords);
+                
+                const waypointsData = await resolveWaypoints('waypoint');
+                waypointsData.forEach(wp => coordsList.push(wp.coords));
+                
+                const endEl = document.getElementById('end-address');
+                const endCoords = (endEl.dataset.lat && endEl.dataset.lon) ? [parseFloat(endEl.dataset.lon), parseFloat(endEl.dataset.lat)] : await getCoordinates(endAddress);
+                coordsList.push(endCoords);
+
+                const bestRoute = await fetchRouteData(coordsList, preference);
+                const distanceKm = (bestRoute.distance / 1000).toFixed(2);
+                const durationMin = Math.round(bestRoute.duration / 60);
+
+                document.getElementById('result-distance').innerText = distanceKm;
+                document.getElementById('result-duration').innerText = durationMin;
+                saveBtnEl.classList.remove('hidden');
+
+                latestResultData = { 
+                    id: Date.now(), 
+                    start: startAddress, 
+                    startCoords: startCoords,
+                    waypointsList: waypointsData,
+                    waypoint: waypointsData.map(wp => wp.name).join(" → ") || "-", 
+                    end: endAddress, 
+                    endCoords: endCoords,
+                    distance: distanceKm, 
+                    duration: durationMin, 
+                    preference: document.getElementById('route-preference').options[document.getElementById('route-preference').selectedIndex].text,
+                    geometry: bestRoute.geometry.coordinates,
+                    screenshot: null 
+                };
+
+                if (currentRouteLayer) map.removeLayer(currentRouteLayer);
+                markers.forEach(marker => map.removeLayer(marker));
+                markers = [];
+
+                currentRouteLayer = L.polyline(bestRoute.geometry.coordinates.map(c => [c[1], c[0]]), { color: '#2563eb', weight: 6, opacity: 0.8 }).addTo(map);
+
+                markers.push(addDraggableMarker(startCoords[1], startCoords[0], createSvgIcon(startAddress, "#3b82f6", 0), 0, 'start'));
+                
+                waypointsData.forEach((wp, index) => {
+                    const colors = ["#a855f7", "#c084fc", "#d8b4fe"];
+                    const level = (index + 1) % 3;
+                    markers.push(addDraggableMarker(wp.coords[1], wp.coords[0], createSvgIcon(wp.name, colors[index] || "#a855f7", level), -level * 1000, 'waypoint', index));
+                });
+
+                const endLevel = (waypointsData.length + 1) % 3; 
+                markers.push(addDraggableMarker(endCoords[1], endCoords[0], createSvgIcon(endAddress, "#ef4444", endLevel), -endLevel * 1000, 'end'));
+
+                map.fitBounds(currentRouteLayer.getBounds(), { padding: [40, 40] });
+            } catch (error) { 
+                errorDiv.innerText = "エラー: " + error.message; 
+                errorDiv.classList.remove('hidden'); 
+            } finally {
+                calcBtnEl.disabled = false;
+                calcBtnEl.classList.remove('opacity-70', 'cursor-not-allowed');
+                calcTextEl.innerText = "計算";
+                calcIconEl.classList.remove('hidden');
+            }
+        }
+
+        async function saveCurrentResult() {
+            if (!latestResultData) return;
+            
+            latestResultData.start = document.getElementById('start-address').value.trim();
+            latestResultData.end = document.getElementById('end-address').value.trim();
+            const wpInput = document.getElementById('waypoint-address').value.trim();
+            if (wpInput) {
+                let parts = wpInput.split(/→|->|=>|[\s　]+/, 3).map(s => s.trim()).filter(s => s !== '');
+                latestResultData.waypoint = wpInput;
+                if(latestResultData.waypointsList) {
+                    for(let i=0; i<parts.length; i++) {
+                        if(latestResultData.waypointsList[i]) latestResultData.waypointsList[i].name = parts[i];
+                    }
+                }
+            } else {
+                latestResultData.waypoint = "-";
+            }
+
+            const saveBtn = document.getElementById('save-btn-el');
+            const saveText = document.getElementById('save-text');
+            const originalText = saveText.innerText;
+            
+            saveBtn.disabled = true;
+            saveBtn.classList.add('opacity-70', 'cursor-not-allowed');
+            saveText.innerText = "撮影中...";
+
+            const cloneContainer = document.createElement('div');
+            cloneContainer.style.position = 'fixed';
+            cloneContainer.style.top = '0px';
+            cloneContainer.style.left = '0px';
+            cloneContainer.style.width = '800px'; 
+            cloneContainer.style.height = '450px';
+            cloneContainer.style.zIndex = '-9999'; 
+            document.body.appendChild(cloneContainer);
+
+            const cloneMap = L.map(cloneContainer, { preferCanvas: true, zoomControl: false });
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors',
+                crossOrigin: true
+            }).addTo(cloneMap);
+            L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(cloneMap);
+
+            const routeLine = L.polyline(latestResultData.geometry.map(c => [c[1], c[0]]), { color: '#2563eb', weight: 6, opacity: 0.8 }).addTo(cloneMap);
+            
+            L.marker([latestResultData.startCoords[1], latestResultData.startCoords[0]], {
+                icon: createSvgIcon(latestResultData.start, "#3b82f6", 0),
+                zIndexOffset: 0
+            }).addTo(cloneMap);
+            
+            if(latestResultData.waypointsList) {
+                latestResultData.waypointsList.forEach((wp, i) => {
+                    const colors = ["#a855f7", "#c084fc", "#d8b4fe"];
+                    const level = (i + 1) % 3;
+                    L.marker([wp.coords[1], wp.coords[0]], {
+                        icon: createSvgIcon(wp.name, colors[i] || "#a855f7", level),
+                        zIndexOffset: -level * 1000
+                    }).addTo(cloneMap);
+                });
+            }
+            const endLevel = latestResultData.waypointsList ? (latestResultData.waypointsList.length + 1) % 3 : 1;
+            L.marker([latestResultData.endCoords[1], latestResultData.endCoords[0]], {
+                icon: createSvgIcon(latestResultData.end, "#ef4444", endLevel),
+                zIndexOffset: -endLevel * 1000
+            }).addTo(cloneMap);
+
+            cloneMap.fitBounds(routeLine.getBounds(), { padding: [40, 40], animate: false });
+
+            await new Promise(resolve => setTimeout(resolve, 1500));
+
+            try {
+                const canvas = await html2canvas(cloneContainer, { 
+                    useCORS: true, 
+                    allowTaint: false, 
+                    scale: 1, 
+                    scrollY: 0, 
+                    scrollX: 0
+                });
+                
+                latestResultData.screenshot = canvas.toDataURL('image/jpeg', 0.8); 
+                
+                await saveHistoryDB(latestResultData);
+                
+                saveBtn.classList.add('hidden');
+                document.getElementById('save-message').classList.remove('hidden');
+
+                markers.forEach(marker => map.removeLayer(marker));
+                markers = [];
+                markers.push(addDraggableMarker(latestResultData.startCoords[1], latestResultData.startCoords[0], createSvgIcon(latestResultData.start, "#3b82f6", 0), 0, 'start'));
+                
+                if(latestResultData.waypointsList) {
+                    latestResultData.waypointsList.forEach((wp, i) => {
+                        const colors = ["#a855f7", "#c084fc", "#d8b4fe"];
+                        const level = (i + 1) % 3;
+                        markers.push(addDraggableMarker(wp.coords[1], wp.coords[0], createSvgIcon(wp.name, colors[i] || "#a855f7", level), -level * 1000, 'waypoint', i));
+                    });
+                }
+                const endLvl = latestResultData.waypointsList ? (latestResultData.waypointsList.length + 1) % 3 : 1;
+                markers.push(addDraggableMarker(latestResultData.endCoords[1], latestResultData.endCoords[0], createSvgIcon(latestResultData.end, "#ef4444", endLvl), -endLvl * 1000, 'end'));
+
+            } catch (e) { 
+                showAlert('保存に失敗しました。'); 
+                console.error(e);
+            } finally { 
+                cloneMap.remove();
+                document.body.removeChild(cloneContainer);
+                
+                saveBtn.disabled = false; 
+                saveBtn.classList.remove('opacity-70', 'cursor-not-allowed'); 
+                saveText.innerText = originalText; 
+            }
+        }
+
+        // ==========================================
+        // ★ リスト・ソート・チェックボックス関連
+        // ==========================================
+        let currentSortKey = 'id';
+        let isAscending = false;
+
+        function sortHistory(key) {
+            if (currentSortKey === key) {
+                isAscending = !isAscending; 
+            } else {
+                currentSortKey = key;
+                isAscending = key === 'id' ? false : true; 
+            }
+            loadHistory();
+        }
+
+        function toggleAllChecks(event) {
+            event.stopPropagation(); 
+            const isChecked = event.target.checked;
+            const checkboxes = document.querySelectorAll('.print-cb');
+            checkboxes.forEach(cb => {
+                cb.checked = isChecked;
+            });
+        }
+
+        function updateCheckAll() {
+            const checkboxes = document.querySelectorAll('.print-cb');
+            const checkAllBox = document.getElementById('check-all');
+            if (!checkAllBox) return;
+            
+            if (checkboxes.length === 0) {
+                checkAllBox.checked = false;
+                checkAllBox.indeterminate = false;
+                return;
+            }
+            
+            const allChecked = Array.from(checkboxes).every(cb => cb.checked);
+            const someChecked = Array.from(checkboxes).some(cb => cb.checked);
+            
+            checkAllBox.checked = allChecked;
+            checkAllBox.indeterminate = someChecked && !allChecked; 
+        }
+
+        let loadHistoryTimer = null;
+        async function loadHistory() {
+            if (loadHistoryTimer) clearTimeout(loadHistoryTimer);
+            
+            loadHistoryTimer = setTimeout(async () => {
+                const tbody = document.getElementById('history-tbody'), noHistoryMsg = document.getElementById('no-history-msg');
+                const filterText = document.getElementById('filter-input').value.toLowerCase();
+                
+                const rawHistory = await getAllHistory(); 
+                
+                let history = rawHistory.map((item, index) => {
+                    item._displayNo = rawHistory.length - index;
+                    return item;
+                });
+                
+                history.sort((a, b) => {
+                    let valA, valB;
+                    if (currentSortKey === 'id') {
+                        valA = a.id;
+                        valB = b.id;
+                    } else if (currentSortKey === 'distance') {
+                        valA = parseFloat(a.distance);
+                        valB = parseFloat(b.distance);
+                    }
+                    if (valA < valB) return isAscending ? -1 : 1;
+                    if (valA > valB) return isAscending ? 1 : -1;
+                    return 0;
+                });
+                
+                const iconId = document.getElementById('sort-icon-id');
+                const iconDist = document.getElementById('sort-icon-distance');
+                if (iconId) iconId.innerText = currentSortKey === 'id' ? (isAscending ? '▲' : '▼') : '';
+                if (iconDist) iconDist.innerText = currentSortKey === 'distance' ? (isAscending ? '▲' : '▼') : '';
+                
+                tbody.innerHTML = '';
+
+                if (history.length === 0) { noHistoryMsg.classList.remove('hidden'); document.querySelector('table').classList.add('hidden'); return; }
+                noHistoryMsg.classList.add('hidden'); document.querySelector('table').classList.remove('hidden');
+
+                let searchTerms = filterText ? filterText.split(/[\s,、]+/).filter(t => t) : [];
+                let displayCount = 0;
+
+                history.forEach((item) => {
+                    if (searchTerms.length > 0) {
+                        const targetText = `${item.start} ${item.end} ${item.waypoint}`.toLowerCase();
+                        const isMatch = searchTerms.every(term => targetText.includes(term));
+                        if (!isMatch) return;
+                    }
+                    
+                    displayCount++;
+                    const tr = document.createElement('tr');
+                    tr.className = "hover:bg-slate-50 transition border-b border-slate-100";
+                    
+                    let waypointHtml = '<div class="w-40 shrink-0 ml-3"></div>';
+                    if (item.waypointsList && item.waypointsList.length > 0) {
+                        if (item.waypointsList.length === 1) {
+                            waypointHtml = `<div class="text-xs text-slate-500 text-left truncate w-40 shrink-0 ml-3 flex items-center h-full" title="${item.waypointsList[0].name}">経由: ${item.waypointsList[0].name}</div>`;
+                        } else {
+                            let lines = item.waypointsList.map((wp, i) => `<div class="truncate" title="${wp.name}">${i+1}: ${wp.name}</div>`).join('');
+                            waypointHtml = `<div class="text-xs text-slate-500 text-left w-40 shrink-0 ml-3 flex flex-col justify-center gap-0.5 h-full">${lines}</div>`;
+                        }
+                    } else if (item.waypoint && item.waypoint !== '-') {
+                        waypointHtml = `<div class="text-xs text-slate-500 text-left truncate w-40 shrink-0 ml-3 flex items-center h-full" title="${item.waypoint}">経由: ${item.waypoint}</div>`;
+                    }
+                    
+                    const mapBtnClass = item.screenshot ? "bg-indigo-50 text-indigo-600 hover:bg-indigo-100 border-indigo-200" : "bg-slate-50 text-slate-400 border-slate-200 opacity-50 cursor-not-allowed";
+                    const mapBtnClick = item.screenshot ? `onclick="viewScreenshot(${item.id})"` : "";
+                    const printBtnClass = item.screenshot ? "bg-emerald-50 text-emerald-600 hover:bg-emerald-100 border-emerald-200" : "bg-slate-50 text-slate-400 border-slate-200 opacity-50 cursor-not-allowed";
+                    const printBtnClick = item.screenshot ? `onclick="printHistory(${item.id})"` : "";
+
+                    tr.innerHTML = `
+                        <td class="px-3 py-1 text-center whitespace-nowrap w-20 border-r border-slate-100">
+                            <div class="flex items-center justify-center gap-2">
+                                <input type="checkbox" class="print-cb w-3.5 h-3.5 cursor-pointer text-emerald-600 rounded border-slate-300" value="${item.id}" onchange="updateCheckAll()">
+                                <span class="text-slate-400 font-mono text-xs">${item._displayNo}</span>
+                            </div>
+                        </td>
+                        <td class="px-4 py-1 align-middle border-r border-slate-100">
+                            <div class="flex items-stretch h-full">
+                                <div class="flex flex-col justify-center gap-0.5 flex-1 border-r border-slate-200/60 pr-3 min-w-0">
+                                    <div class="font-medium text-slate-800 text-sm truncate" title="${item.start}">発: ${item.start}</div>
+                                    <div class="font-medium text-slate-800 text-sm truncate" title="${item.end}">着: ${item.end}</div>
+                                </div>
+                                ${waypointHtml}
+                            </div>
+                        </td>
+                        <td class="pl-2 pr-4 py-1 text-right whitespace-nowrap align-middle">
+                            <div class="font-bold text-blue-600 text-sm">${item.distance} <span class="text-xs font-normal">km</span></div>
+                            <div class="text-[11px] text-slate-400 font-normal mt-0.5">${item.duration} 分</div>
+                        </td>
+                        <td class="px-2 py-1 text-center align-middle">
+                            <div class="flex flex-col items-center gap-0.5">
+                                <button ${mapBtnClick} class="text-[11px] font-bold border px-0 py-0.5 rounded transition shadow-sm w-12 text-center ${mapBtnClass}">表示</button>
+                                <button ${printBtnClick} class="text-[11px] font-bold border px-0 py-0.5 rounded transition shadow-sm w-12 text-center ${printBtnClass}">印刷</button>
+                            </div>
+                        </td>
+                        <td class="px-2 py-1 align-middle">
+                            <div class="flex flex-col items-center gap-0.5">
+                                <button onclick="reuseHistory(${item.id})" class="text-[11px] font-bold bg-white text-slate-600 hover:bg-slate-100 border border-slate-300 px-0 py-0.5 rounded transition shadow-sm w-12 text-center">再計算</button>
+                                <button onclick="deleteHistory(${item.id})" class="text-[11px] font-bold bg-red-50 text-red-600 hover:bg-red-100 border border-red-200 px-0 py-0.5 rounded transition shadow-sm w-12 text-center">削除</button>
+                            </div>
+                        </td>`;
+                    tbody.appendChild(tr);
+                });
+                
+                const checkAllBox = document.getElementById('check-all');
+                if (checkAllBox) {
+                    checkAllBox.checked = false;
+                    checkAllBox.indeterminate = false;
+                }
+
+                if (displayCount === 0) tbody.innerHTML = '<tr><td colspan="5" class="text-center py-6 text-slate-400 text-xs">検索条件に一致する記録がありません</td></tr>';
+            }, 50); 
+        }
+
+        function deleteHistory(id) {
+            showConfirm("この記録を削除しますか？", async () => {
+                await deleteHistoryDB(id); 
+                await loadHistory();       
+            });
+        }
+
+        async function reuseHistory(id) {
+            const item = await getHistoryDB(id);
+            if (!item) return;
+            
+            const startEl = document.getElementById('start-address');
+            startEl.value = item.start;
+            startEl.dataset.lat = item.startCoords[1];
+            startEl.dataset.lon = item.startCoords[0];
+            
+            const wpEl = document.getElementById('waypoint-address');
+            delete wpEl.dataset.lat1; delete wpEl.dataset.lon1;
+            delete wpEl.dataset.lat2; delete wpEl.dataset.lon2;
+            delete wpEl.dataset.lat3; delete wpEl.dataset.lon3;
+            
+            if (item.waypointsList && item.waypointsList.length > 0) {
+                wpEl.value = item.waypointsList.map(wp => wp.name).join(" → ");
+                item.waypointsList.forEach((wp, index) => {
+                    if (index < 3) {
+                        wpEl.dataset['lat' + (index + 1)] = wp.coords[1];
+                        wpEl.dataset['lon' + (index + 1)] = wp.coords[0];
+                    }
+                });
+            } else {
+                wpEl.value = item.waypoint === '-' ? '' : item.waypoint;
+                if (item.waypointCoords) {
+                    wpEl.dataset.lat1 = item.waypointCoords[1];
+                    wpEl.dataset.lon1 = item.waypointCoords[0];
+                }
+            }
+
+            const endEl = document.getElementById('end-address');
+            endEl.value = item.end;
+            endEl.dataset.lat = item.endCoords[1];
+            endEl.dataset.lon = item.endCoords[0];
+
+            document.getElementById('route-preference').value = item.preference.includes("短") ? "shortest" : "fastest";
+            
+            document.getElementById('result-distance').innerText = "--";
+            document.getElementById('result-duration').innerText = "--";
+            document.getElementById('save-btn-el').classList.add('hidden');
+            if (currentRouteLayer) map.removeLayer(currentRouteLayer);
+            markers.forEach(marker => map.removeLayer(marker));
+            markers = [];
+            
+            switchTab('calc-tab');
+        }
+
+        async function viewScreenshot(id) {
+            const item = await getHistoryDB(id);
+            if (item && item.screenshot) {
+                document.getElementById('screenshot-img').src = item.screenshot;
+                document.getElementById('screenshot-modal').classList.remove('hidden');
+            } else {
+                showAlert("画像がありません。");
+            }
+        }
+
+        function closeScreenshot() { document.getElementById('screenshot-modal').classList.add('hidden'); document.getElementById('screenshot-img').src = ""; }
+
+        function printSelected() {
+            const checkboxes = document.querySelectorAll('.print-cb:checked');
+            if (checkboxes.length === 0) {
+                showAlert("印刷する記録のチェックボックスにチェックを入れてください。");
+                return;
+            }
+            const ids = Array.from(checkboxes).map(cb => parseInt(cb.value));
+            printHistories(ids);
+        }
+
+        function printHistory(id) {
+            printHistories([id]);
+        }
+
+        // ==========================================
+        // ★ 印刷ロジック (無制限＆タイムライン風)
+        // ==========================================
+        async function printHistories(ids) {
+            const items = (await Promise.all(ids.map(id => getHistoryDB(id)))).filter(item => item && item.screenshot);
+
+            if (items.length === 0) {
+                showAlert("印刷する画像データがありません。\nもう一度計算して保存し直してください。");
+                return;
+            }
+
+            const printWindow = window.open('', '_blank');
+            if (!printWindow) {
+                showAlert("ブラウザのポップアップブロック機能により、印刷画面を開けませんでした。");
+                return;
+            }
+
+            let pagesHtml = '';
+            // 2件ずつページ分割
+            for (let i = 0; i < items.length; i += 2) {
+                const chunk = items.slice(i, i + 2);
+                const chunkHtml = chunk.map((item, index) => {
+                    let waypointHtml = '';
+                    if (item.waypointsList && item.waypointsList.length > 0) {
+                        if (item.waypointsList.length === 1) {
+                            waypointHtml = `
+                                <div class="timeline-item waypoint-item">
+                                    <div class="waypoint-bullet"></div>
+                                    <div class="timeline-text text-gray-700">経由: ${item.waypointsList[0].name}</div>
+                                </div>`;
+                        } else {
+                            let wpNames = item.waypoint.split(/→|->|=>|[\s　]+/, 3).map(s => s.trim());
+                            let lines = item.waypointsList.map((wp, idx) => `
+                                <div class="timeline-item waypoint-item">
+                                    <div class="waypoint-bullet"></div>
+                                    <div class="timeline-text text-gray-700">経由${idx+1}: ${wpNames[idx] || wp.name}</div>
+                                </div>
+                            `).join('');
+                            waypointHtml = lines;
+                        }
+                    } else if (item.waypoint && item.waypoint !== '-') {
+                        waypointHtml = `
+                            <div class="timeline-item waypoint-item">
+                                <div class="waypoint-bullet"></div>
+                                <div class="timeline-text text-gray-700">経由: ${item.waypoint}</div>
+                            </div>`;
+                    }
+
+                    const containerHeight = chunk.length === 1 ? '100%' : '50%';
+                    const borderBottom = chunk.length > 1 && index === 0 ? 'border-bottom: 2px dashed #cbd5e1; padding-bottom: 12px; margin-bottom: 12px;' : 'padding-bottom: 5px;';
+                    
+                    return `
+                        <div class="item-container" style="height: ${containerHeight}; ${borderBottom}">
+                            <div class="header">
+                                <div class="info-row">
+                                    <div class="routes timeline-container">
+                                        <div class="timeline-line"></div>
+                                        <div class="timeline-item">
+                                            <div class="timeline-icon bg-blue-500"></div>
+                                            <div class="timeline-text font-bold">発: ${item.start}</div>
+                                        </div>
+                                        ${waypointHtml}
+                                        <div class="timeline-item">
+                                            <div class="timeline-icon bg-red-500"></div>
+                                            <div class="timeline-text font-bold">着: ${item.end}</div>
+                                        </div>
+                                    </div>
+                                    <div class="stats-container">
+                                        <div class="stat-block">
+                                            <div class="stat-label">総距離</div>
+                                            <div class="stat-value">${item.distance} <span class="stat-unit text-blue-600">km</span></div>
+                                        </div>
+                                        <div class="stat-block stat-block-right">
+                                            <div class="stat-label">目安所要時間</div>
+                                            <div class="stat-value time">${item.duration} <span class="stat-unit" style="color:#64748b">分</span></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="map-container">
+                                <img src="${item.screenshot}" class="map-img" onload="if(window.imageLoaded) window.imageLoaded();" alt="経路地図">
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                pagesHtml += `<div class="page-container">${chunkHtml}</div>`;
+            }
+
+            printWindow.document.write(`
+                <!DOCTYPE html>
+                <html lang="ja">
+                <head>
+                    <meta charset="UTF-8">
+                    <title>経路計算結果の印刷</title>
+                    <style>
+                        body { font-family: 'Inter', sans-serif, "Hiragino Sans", "Meiryo"; margin: 0; padding: 0; background: white; color: #1e293b; box-sizing: border-box; }
+                        
+                        /* A4サイズで改ページさせる重要設定 */
+                        .page-container { width: 210mm; height: 297mm; padding: 10mm; box-sizing: border-box; page-break-after: always; display: flex; flex-direction: column; }
+                        @page { size: A4 portrait; margin: 0; }
+                        @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+                        .item-container { display: flex; flex-direction: column; width: 100%; box-sizing: border-box; overflow: hidden; }
+                        .header { border-bottom: 1px solid #cbd5e1; padding-bottom: 8px; margin-bottom: 8px; flex-shrink: 0; }
+                        .info-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 15px; }
+                        
+                        .routes { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+                        .timeline-container { position: relative; padding-left: 5px; }
+                        .timeline-line { position: absolute; left: 11px; top: 10px; bottom: 10px; width: 4px; background-color: #cbd5e1; border-radius: 2px; z-index: 0; }
+                        .timeline-item { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; position: relative; z-index: 1; }
+                        .timeline-item:last-child { margin-bottom: 0; }
+                        .timeline-icon { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; border: 3px solid white; box-shadow: 0 1px 2px rgba(0,0,0,0.15); }
+                        .timeline-text { font-size: 15px; }
+                        .bg-blue-500 { background-color: #3b82f6; }
+                        .bg-red-500 { background-color: #ef4444; }
+                        .text-gray-700 { color: #475569; font-size: 14px; }
+                        .font-bold { font-weight: bold; }
+                        
+                        .waypoint-item { padding-left: 26px; gap: 8px; }
+                        .waypoint-bullet { width: 8px; height: 8px; border-radius: 50%; background-color: #a855f7; flex-shrink: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+                        
+                        .stats-container { background: #eff6ff; border: 1px solid #dbeafe; border-radius: 8px; padding: 12px; display: flex; justify-content: space-between; align-items: flex-end; width: 260px; flex-shrink: 0; box-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.05); }
+                        .stat-block { display: flex; flex-direction: column; justify-content: center; }
+                        .stat-block-right { text-align: right; }
+                        
+                        .stat-label { font-size: 11px; color: #64748b; font-weight: bold; margin-bottom: 2px; }
+                        .stat-value { font-size: 24px; font-weight: 900; color: #1d4ed8; line-height: 1; }
+                        .stat-value.time { color: #334155; font-size: 20px; }
+                        .stat-unit { font-size: 12px; font-weight: bold; }
+                        
+                        .map-container { flex: 1; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; padding-bottom: 5px; }
+                        .map-img { max-width: 100%; max-height: 100%; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 6px; }
+                    </style>
+                </head>
+                <body>
+                    ${pagesHtml}
+                    <script>
+                        let loadedCount = 0;
+                        const totalImages = ${items.length};
+                        window.imageLoaded = function() {
+                            loadedCount++;
+                            if (loadedCount >= totalImages) {
+                                setTimeout(() => { window.print(); }, 500);
+                            }
+                        };
+                    <\/script>
+                </body>
+                </html>
+            `);
+            printWindow.document.close();
+        }
+    </script>
+</body>
+</html>
